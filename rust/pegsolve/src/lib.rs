@@ -1,3 +1,5 @@
+pub mod board;
+
 use pyo3::prelude::*;
 
 #[pyfunction]
