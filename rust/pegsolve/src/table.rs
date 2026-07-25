@@ -7,7 +7,7 @@ use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8; 8] = b"PEGSOLV\x01";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 const BOARD_ID: u32 = 0; // english33
 
 pub struct Table {
@@ -15,12 +15,14 @@ pub struct Table {
     goal: Goal,
     keys: Vec<Vec<Position>>,
     counts: Vec<Vec<u64>>,
+    games: Vec<Vec<u128>>,
 }
 
 pub fn build(root: Position, goal: Goal, progress: &mut dyn FnMut(u32, usize)) -> Table {
     let layers = build::enumerate(root, progress);
     let counts = build::count(&layers, goal, progress);
-    Table { root, goal, keys: layers.keys, counts }
+    let games = build::count_games(&layers, progress);
+    Table { root, goal, keys: layers.keys, counts, games }
 }
 
 impl Table {
@@ -43,6 +45,29 @@ impl Table {
             return None;
         }
         build::lookup(&self.keys[pegs], &self.counts[pegs], canonical(pos))
+    }
+
+    /// Number of complete playthroughs below `pos`, won or lost.
+    pub fn games(&self, pos: Position) -> Option<u128> {
+        let pegs = pos.count_ones() as usize;
+        if pegs >= self.keys.len() {
+            return None;
+        }
+        build::lookup(&self.keys[pegs], &self.games[pegs], canonical(pos))
+    }
+
+    /// Fraction of downstream playthroughs that win, in `[0, 1]`.
+    ///
+    /// Computed in `f64` from exact integer counts. Both can exceed `f64`'s
+    /// exact-integer range, but the quotient is accurate to far more digits
+    /// than any display needs.
+    pub fn solution_rate(&self, pos: Position) -> Option<f64> {
+        let solutions = self.count(pos)?;
+        let games = self.games(pos)?;
+        if games == 0 {
+            return Some(0.0);
+        }
+        Some(solutions as f64 / games as f64)
     }
 
     pub fn is_reachable(&self, pos: Position) -> bool {
@@ -106,6 +131,11 @@ impl Table {
                     w.write_all(&c.to_le_bytes())?;
                 }
             }
+            for layer in &self.games {
+                for &g in layer {
+                    w.write_all(&g.to_le_bytes())?;
+                }
+            }
             w.flush()?;
         }
         std::fs::rename(&tmp, path)
@@ -149,13 +179,17 @@ impl Table {
         for &len in &lens {
             counts.push(read_u64_vec(&mut r, len)?);
         }
+        let mut games = Vec::with_capacity(n_layers);
+        for &len in &lens {
+            games.push(read_u128_vec(&mut r, len)?);
+        }
 
         let mut trailing = [0u8; 1];
         if r.read(&mut trailing)? != 0 {
             return Err(bad("trailing bytes after table"));
         }
 
-        Ok(Table { root, goal, keys, counts })
+        Ok(Table { root, goal, keys, counts, games })
     }
 }
 
@@ -185,13 +219,51 @@ fn read_u64_vec(r: &mut impl Read, len: usize) -> io::Result<Vec<u64>> {
     Ok(out)
 }
 
-pub fn cache_path(goal: Goal) -> PathBuf {
+fn read_u128_vec(r: &mut impl Read, len: usize) -> io::Result<Vec<u128>> {
+    let mut out = vec![0u128; len];
+    let mut buf = vec![0u8; len * 16];
+    r.read_exact(&mut buf)?;
+    for (i, chunk) in buf.chunks_exact(16).enumerate() {
+        out[i] = u128::from_le_bytes(chunk.try_into().unwrap());
+    }
+    Ok(out)
+}
+
+fn cache_dir() -> PathBuf {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
         .unwrap_or_else(std::env::temp_dir);
     base.join("peg_solitaire")
-        .join(format!("table-english-{}-v{}.bin", goal.slug(), FORMAT_VERSION))
+}
+
+/// Delete tables for `goal` written by an older format version. The file name
+/// carries the version, so a bump orphans the previous file; without this the
+/// cache directory accumulates hundreds of megabytes per format change.
+fn remove_stale_caches(goal: Goal) {
+    let keep = cache_path(goal);
+    let prefix = format!("table-english-{}-v", goal.slug());
+    let Ok(entries) = std::fs::read_dir(cache_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path == keep {
+            continue;
+        }
+        let is_ours = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.starts_with(&prefix) && n.ends_with(".bin"))
+            .unwrap_or(false);
+        if is_ours {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+pub fn cache_path(goal: Goal) -> PathBuf {
+    cache_dir().join(format!("table-english-{}-v{}.bin", goal.slug(), FORMAT_VERSION))
 }
 
 /// Load the cached table if it is valid, otherwise build and cache it.
@@ -209,6 +281,7 @@ pub fn load_or_build(
     }
     let t = build(root, goal, progress);
     t.save(&path)?;
+    remove_stale_caches(goal);
     Ok(t)
 }
 
@@ -320,6 +393,46 @@ mod tests {
         let path = dir.join("t.bin");
         std::fs::write(&path, b"NOTATABLE-------------------------").unwrap();
         assert!(Table::load(&path, fixture(), Goal::AnySinglePeg).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn games_and_rate_are_consistent() {
+        let t = build_small();
+        let root = fixture();
+        let games = t.games(root).unwrap();
+        let solutions = t.count(root).unwrap() as u128;
+        assert!(games > solutions, "most playthroughs of the fixture should lose");
+        let rate = t.solution_rate(root).unwrap();
+        assert!((rate - solutions as f64 / games as f64).abs() < 1e-12);
+        assert!(0.0 < rate && rate < 1.0);
+    }
+
+    #[test]
+    fn a_forced_win_has_rate_one_and_a_dead_end_has_rate_zero() {
+        // {d2,d3}: both jumps leave one peg, so every playthrough wins.
+        let forced = pos_of(&["d2", "d3"]);
+        let t = build(forced, Goal::AnySinglePeg, &mut |_, _| {});
+        assert_eq!(t.games(forced), Some(2));
+        assert_eq!(t.count(forced), Some(2));
+        assert_eq!(t.solution_rate(forced), Some(1.0));
+
+        let stuck = pos_of(&["a3", "g5"]);
+        let u = build(stuck, Goal::AnySinglePeg, &mut |_, _| {});
+        assert_eq!(u.games(stuck), Some(1));
+        assert_eq!(u.count(stuck), Some(0));
+        assert_eq!(u.solution_rate(stuck), Some(0.0));
+    }
+
+    #[test]
+    fn games_survive_a_save_load_round_trip() {
+        let t = build_small();
+        let dir = tmpdir("games");
+        let path = dir.join("t.bin");
+        t.save(&path).unwrap();
+        let u = Table::load(&path, fixture(), Goal::AnySinglePeg).unwrap();
+        assert_eq!(u.games(fixture()), t.games(fixture()));
+        assert_eq!(u.solution_rate(fixture()), t.solution_rate(fixture()));
         std::fs::remove_dir_all(&dir).ok();
     }
 

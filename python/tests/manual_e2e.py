@@ -5,7 +5,7 @@ import time
 from PySide6.QtWidgets import QApplication
 
 import pegsolve
-from solitaire_gui.engine import START, Engine, format_count
+from solitaire_gui.engine import START, Engine, format_count, format_percent
 from solitaire_gui.game import Mode, PlayResult
 from solitaire_gui.mainwindow import MainWindow
 
@@ -18,8 +18,14 @@ print("load/build: {:.1f}s, {} progress callbacks".format(time.time() - t0, len(
 print("canonical states: {:,}".format(eng.total_states()))
 
 total = eng.count(START)
+games = eng.games(START)
+rate = eng.solution_rate(START)
 print("solutions from START: {} = {}".format(format_count(total), total))
+print("games     from START: {} = {}".format(format_count(games), games))
+print("win rate            : {}".format(format_percent(rate)))
 assert total == 81723294080159936, total
+assert games == 577116156815309849672, games
+assert games > total
 
 w = MainWindow(eng)
 w.resize(960, 640)

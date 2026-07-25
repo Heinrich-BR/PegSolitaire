@@ -12,6 +12,10 @@ whatever position your physical board is currently in.
 - Computes, for every position, exactly how many distinct solution paths lead
   from it to a single remaining peg. From the start there are
   **81,723,294,080,159,936**.
+- Counts complete playthroughs too — maximal move sequences played until nothing
+  is legal, won or lost — and shows what fraction of them win. From the standard
+  start that is 81,723,294,080,159,936 out of **577,116,156,815,309,849,672**,
+  or **0.0142%**: roughly 1 game in 7,000 wins if you play on at random.
 - Samples a solution *uniformly at random* from all solutions below a position,
   so "Reshuffle" gives a genuinely different line rather than a reordering.
 - Shows the next move on the board, and silently re-plans if you play a
@@ -33,9 +37,10 @@ python3 -m venv .venv
 PYTHONPATH=python .venv/bin/python -m solitaire_gui.app
 ```
 
-The first launch builds the solution table: about 4 seconds on 20 cores, ~2 GB
-peak memory, writing 359 MB to `~/.cache/peg_solitaire/`. Later launches load it
-in about 0.2 seconds. Deleting that directory forces a rebuild.
+The first launch builds the solution table: about 6 seconds on 20 cores, ~2 GB
+peak memory, writing 717 MB to `~/.cache/peg_solitaire/`. Later launches load it
+in under a second. Deleting that directory forces a rebuild; so does a format
+change, and stale files from older formats are removed automatically.
 
 **Edit mode** — click holes to toggle pegs until the board matches yours. The
 sidebar tells you live whether the position is reachable and how many solutions
@@ -49,8 +54,8 @@ plan silently re-samples. A move that makes the game unwinnable asks first.
 ## Tests
 
 ```bash
-cd rust/pegsolve && cargo test --release      # 53 tests, ~3 s
-.venv/bin/pytest                              # 29 tests
+cd rust/pegsolve && cargo test --release      # 62 tests, ~3 s
+.venv/bin/pytest                              # 33 tests
 ```
 
 The Rust suite checks the fast symmetry-reduced implementation against a
@@ -77,8 +82,14 @@ one XOR.
 
 Reachable positions are enumerated forward, layer by layer. Solution counts are
 then computed backward from the one-peg layer, each position summing its
-children's counts. Counts use `checked_add`: a silent `u64` wraparound would
-corrupt everything downstream, so overflow aborts the build.
+children's counts. Counts use `checked_add`: a silent wraparound would corrupt
+everything downstream, so overflow aborts the build.
+
+Playthrough counts use the same backward pass with a different base case — a
+position with no legal move is one finished game rather than zero solutions.
+These need `u128`: the total from the standard start is 5.77 x 10^20, about 31x
+past what a `u64` holds. That doubles the table's width, which is most of why
+the cache is 717 MB rather than 359 MB.
 
 The board has an 8-fold symmetry group (four rotations times a mirror), and both
 the start position and the goal set are invariant under it, so solution counts
@@ -104,7 +115,7 @@ rust/pegsolve/src/
   lib.rs        PyO3 bindings
 
 python/solitaire_gui/
-  engine.py       wraps the Rust module
+  engine.py       wraps the Rust module, number formatting
   game.py         mode/undo/re-plan logic, no Qt dependency
   boardwidget.py  paints the cross, emits click intents
   sidebar.py      count headline, planned line, move breakdown

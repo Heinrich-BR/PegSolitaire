@@ -1,7 +1,15 @@
 import pytest
 
 import pegsolve
-from solitaire_gui.engine import CENTRE, START, Engine, format_count, hole_grid, toggle
+from solitaire_gui.engine import (
+    CENTRE,
+    START,
+    Engine,
+    format_count,
+    format_percent,
+    hole_grid,
+    toggle,
+)
 
 FIXTURE_NAMES = ["d2", "b3", "d3", "e3", "c4", "d4", "e4"]
 
@@ -66,3 +74,40 @@ def test_unreachable_returns_none(eng):
     assert eng.count(bogus) is None
     assert not eng.is_reachable(bogus)
     assert eng.sample_solution(bogus) is None
+
+
+def test_format_percent_adapts_to_magnitude():
+    assert format_percent(0.0) == "0%"
+    assert format_percent(1.0) == "100.0%"
+    assert format_percent(0.5) == "50.0%"
+    assert format_percent(0.0123) == "1.23%"
+    # the standard start: 81723294080159936 / 577116156815309849672
+    assert format_percent(0.00014161) == "0.0142%"
+    # far below a ten-thousandth of a percent falls back to scientific
+    assert format_percent(3.4e-9) == "3.40 x 10^-7 %"
+
+
+def test_games_dominate_solutions_and_rate_agrees(eng):
+    pos = fixture_pos()
+    solutions = eng.count(pos)
+    games = eng.games(pos)
+    assert games > solutions, "most playthroughs should lose"
+    assert abs(eng.solution_rate(pos) - solutions / games) < 1e-12
+    assert 0.0 < eng.solution_rate(pos) < 1.0
+
+
+def test_move_option_games_sum_to_the_parent(eng):
+    pos = fixture_pos()
+    opts = eng.move_options(pos)
+    assert sum(o.games for o in opts) == eng.games(pos)
+    for o in opts:
+        assert o.games >= o.count
+        assert o.rate == (o.count / o.games if o.games else 0.0)
+
+
+def test_unreachable_has_no_games(eng):
+    import pegsolve
+
+    bogus = pegsolve.FULL & ~(1 << pegsolve.hole_from_name("c1"))
+    assert eng.games(bogus) is None
+    assert eng.solution_rate(bogus) is None

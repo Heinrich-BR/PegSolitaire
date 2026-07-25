@@ -117,6 +117,15 @@ impl PyTable {
         self.inner.count(pos)
     }
 
+    fn games(&self, pos: u64) -> Option<u128> {
+        self.inner.games(pos)
+    }
+
+    /// Fraction of downstream playthroughs that win, in `[0, 1]`.
+    fn solution_rate(&self, pos: u64) -> Option<f64> {
+        self.inner.solution_rate(pos)
+    }
+
     fn is_reachable(&self, pos: u64) -> bool {
         self.inner.is_reachable(pos)
     }
@@ -129,10 +138,10 @@ impl PyTable {
         self.inner.layer_sizes()
     }
 
-    fn move_options(&self, pos: u64) -> Vec<(usize, u8, u8, u8, u64)> {
+    fn move_options(&self, pos: u64) -> Vec<(usize, u8, u8, u8, u64, u128)> {
         plan::move_options(&self.inner, pos)
             .into_iter()
-            .map(|o| (o.index, o.from, o.over, o.to, o.count))
+            .map(|o| (o.index, o.from, o.over, o.to, o.count, o.games))
             .collect()
     }
 

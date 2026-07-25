@@ -51,6 +51,39 @@ pub fn count_solutions(pos: Position, goal: Goal, memo: &mut Memo) -> u64 {
     v
 }
 
+/// Naive count of complete playthroughs: maximal move sequences from `pos`,
+/// regardless of how they end.
+pub fn count_games(pos: Position, memo: &mut HashMap<Position, u128>) -> u128 {
+    if let Some(&v) = memo.get(&pos) {
+        return v;
+    }
+    let moves = legal_moves(pos);
+    let v = if moves.is_empty() {
+        1
+    } else {
+        moves.iter().map(|&mi| count_games(apply(pos, mi), memo)).sum()
+    };
+    memo.insert(pos, v);
+    v
+}
+
+/// Every maximal move sequence from `pos`, won or lost.
+pub fn enumerate_games(pos: Position) -> Vec<Vec<usize>> {
+    let moves = legal_moves(pos);
+    if moves.is_empty() {
+        return vec![vec![]];
+    }
+    let mut out = Vec::new();
+    for mi in moves {
+        for mut tail in enumerate_games(apply(pos, mi)) {
+            let mut seq = vec![mi];
+            seq.append(&mut tail);
+            out.push(seq);
+        }
+    }
+    out
+}
+
 pub fn enumerate_solutions(pos: Position, goal: Goal) -> Vec<Vec<usize>> {
     let moves = legal_moves(pos);
     if moves.is_empty() {
@@ -122,6 +155,32 @@ mod tests {
             }
             assert_eq!(cur.count_ones(), 1);
         }
+    }
+
+    #[test]
+    fn games_count_every_maximal_line_not_just_the_winning_ones() {
+        let p = pos_of(&["d2", "b3", "d3", "e3", "c4", "d4", "e4"]);
+        let mut gmemo = HashMap::new();
+        let mut smemo = Memo::new();
+        let games = count_games(p, &mut gmemo);
+        let solutions = count_solutions(p, Goal::AnySinglePeg, &mut smemo);
+        assert_eq!(games, enumerate_games(p).len() as u128);
+        assert!(games > solutions as u128, "most lines should not win");
+        // every solution is a game
+        let all_games: std::collections::HashSet<Vec<usize>> =
+            enumerate_games(p).into_iter().collect();
+        for sol in enumerate_solutions(p, Goal::AnySinglePeg) {
+            assert!(all_games.contains(&sol), "a solution must also be a game");
+        }
+    }
+
+    #[test]
+    fn a_stuck_position_is_one_game_and_zero_solutions() {
+        let p = pos_of(&["a3", "g5"]);
+        let mut gmemo = HashMap::new();
+        let mut smemo = Memo::new();
+        assert_eq!(count_games(p, &mut gmemo), 1);
+        assert_eq!(count_solutions(p, Goal::AnySinglePeg, &mut smemo), 0);
     }
 
     #[test]
