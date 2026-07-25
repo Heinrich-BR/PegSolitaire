@@ -1,4 +1,8 @@
 pub mod board;
+pub mod build;
+#[cfg(test)]
+mod reference;
+pub mod state;
 
 use pyo3::prelude::*;
 
