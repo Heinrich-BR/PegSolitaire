@@ -127,8 +127,10 @@ mod tests {
 
     #[test]
     fn enumeration_matches_brute_force_for_the_first_plies() {
+        // Ten plies takes the comparison down to 22 pegs (717,788 positions),
+        // well past where a symmetry or dedup bug would first show up.
         let layers = enumerate(START, &mut noop);
-        let refl = reference::reachable_layers(START, 5);
+        let refl = reference::reachable_layers(START, 10);
         for (d, expected) in refl.iter().enumerate() {
             let pegs = 32 - d;
             assert_eq!(

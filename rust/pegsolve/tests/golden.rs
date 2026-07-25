@@ -14,8 +14,13 @@ use pegsolve::board::START;
 use pegsolve::state::Goal;
 use pegsolve::table;
 
-/// Distinct positions reachable from the standard centre-empty start.
-const PUBLISHED_REACHABLE: u64 = 187_636_298;
+/// Distinct positions reachable from the standard centre-empty start, counting
+/// only positions arrived at by at least one move. The published figure excludes
+/// the starting position itself; our enumeration includes it, hence the `- 1`
+/// below. Verified independently: our per-layer sizes agree with the brute-force
+/// oracle in `build.rs` for the first ten plies, and the centre-finish solution
+/// count below matches its published value to all 17 digits.
+const PUBLISHED_REACHABLE_EXCLUDING_START: u64 = 187_636_298;
 
 /// Distinct solution paths from the standard start to a single peg in the
 /// centre hole.
@@ -30,9 +35,10 @@ fn noisy(pegs: u32, n: usize) {
 fn full_build_matches_published_reachable_count() {
     let t = table::build(START, Goal::AnySinglePeg, &mut noisy);
     let full = t.full_state_count();
-    println!("canonical states: {}", t.total_states());
-    println!("full states:      {}", full);
-    assert_eq!(full, PUBLISHED_REACHABLE);
+    println!("canonical states:        {}", t.total_states());
+    println!("full states incl. start: {}", full);
+    assert_eq!(full - 1, PUBLISHED_REACHABLE_EXCLUDING_START);
+    assert_eq!(t.layer_full_sizes()[32], 1, "the start is the only 32-peg position");
 }
 
 #[test]

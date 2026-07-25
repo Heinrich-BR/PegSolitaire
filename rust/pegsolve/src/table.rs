@@ -69,6 +69,17 @@ impl Table {
             .sum()
     }
 
+    /// Per-layer sizes in the full, non-symmetry-reduced state space.
+    pub fn layer_full_sizes(&self) -> Vec<u64> {
+        use rayon::prelude::*;
+        self.keys
+            .iter()
+            .map(|layer| {
+                layer.par_iter().map(|&k| crate::state::orbit_size(k) as u64).sum::<u64>()
+            })
+            .collect()
+    }
+
     pub fn save(&self, path: &Path) -> io::Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
