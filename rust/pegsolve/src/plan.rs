@@ -13,6 +13,7 @@ pub struct MoveOption {
     pub over: u8,
     pub to: u8,
     pub count: u64,
+    pub games: u128,
 }
 
 /// Every legal move from `pos`, annotated with how many solutions remain after
@@ -29,6 +30,7 @@ pub fn move_options(table: &Table, pos: Position) -> Vec<MoveOption> {
                 over: m.over,
                 to: m.to,
                 count: table.count(apply(pos, mi)).unwrap_or(0),
+                games: table.games(apply(pos, mi)).unwrap_or(0),
             }
         })
         .collect();
@@ -112,6 +114,15 @@ mod tests {
         let t = small_table();
         let opts = move_options(&t, fixture());
         assert!(opts.windows(2).all(|w| w[0].count >= w[1].count));
+    }
+
+    #[test]
+    fn move_option_games_sum_to_the_parent_game_count() {
+        let t = small_table();
+        let opts = move_options(&t, fixture());
+        let sum: u128 = opts.iter().map(|o| o.games).sum();
+        assert_eq!(sum, t.games(fixture()).unwrap());
+        assert!(opts.iter().all(|o| o.games >= o.count as u128));
     }
 
     #[test]

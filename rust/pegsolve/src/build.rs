@@ -14,10 +14,10 @@ pub struct Layers {
     pub keys: Vec<Vec<Position>>,
 }
 
-/// Binary search a sorted key array and return the parallel count.
+/// Binary search a sorted key array and return the parallel value.
 #[inline]
-pub fn lookup(keys: &[Position], counts: &[u64], pos: Position) -> Option<u64> {
-    keys.binary_search(&pos).ok().map(|i| counts[i])
+pub fn lookup<T: Copy>(keys: &[Position], vals: &[T], pos: Position) -> Option<T> {
+    keys.binary_search(&pos).ok().map(|i| vals[i])
 }
 
 /// Forward pass: enumerate every canonical position reachable from `root`.
@@ -94,6 +94,62 @@ pub fn count(layers: &Layers, goal: Goal, progress: &mut dyn FnMut(u32, usize)) 
     }
 
     counts
+}
+
+/// Backward pass: the number of complete playthroughs below each position.
+///
+/// A "game" is a maximal move sequence — played until no legal move remains,
+/// won or not. Solutions are the subset that end on the goal, so
+/// `count(s) <= count_games(s)` always, and their ratio is the chance of
+/// winning if you keep playing at random.
+///
+/// Unlike solution counts this does not depend on the goal. It needs `u128`:
+/// from the standard start there are 577,116,156,815,309,849,672 games, about
+/// 31x more than `u64` can hold.
+pub fn count_games(layers: &Layers, progress: &mut dyn FnMut(u32, usize)) -> Vec<Vec<u128>> {
+    let n = layers.keys.len();
+    let mut games: Vec<Vec<u128>> = vec![Vec::new(); n];
+
+    for pegs in 0..n {
+        if layers.keys[pegs].is_empty() {
+            continue;
+        }
+        if pegs <= 1 {
+            // A single peg has no moves: exactly one (zero-length) playthrough.
+            games[pegs] = vec![1u128; layers.keys[pegs].len()];
+            progress(pegs as u32, games[pegs].len());
+            continue;
+        }
+
+        let (below_keys, below_games) = (&layers.keys[pegs - 1], &games[pegs - 1]);
+        let row: Vec<u128> = layers.keys[pegs]
+            .par_iter()
+            .map(|&s| {
+                let mut acc: u128 = 0;
+                let mut movable = false;
+                for mi in 0..N_MOVES {
+                    if !is_legal(s, mi) {
+                        continue;
+                    }
+                    movable = true;
+                    let child = canonical(apply(s, mi));
+                    let g = lookup(below_keys, below_games, child)
+                        .expect("child missing from the layer below");
+                    acc = acc.checked_add(g).expect("game count overflowed u128");
+                }
+                // A stuck position with pegs left is still one finished game.
+                if movable {
+                    acc
+                } else {
+                    1
+                }
+            })
+            .collect();
+        progress(pegs as u32, row.len());
+        games[pegs] = row;
+    }
+
+    games
 }
 
 #[cfg(test)]
@@ -206,6 +262,48 @@ mod tests {
                     })
                     .sum();
                 assert_eq!(counts[pegs][i], sum);
+            }
+        }
+    }
+
+    #[test]
+    fn every_stored_game_count_matches_brute_force() {
+        let layers = enumerate(fixture(), &mut noop);
+        let games = count_games(&layers, &mut noop);
+        let mut memo = std::collections::HashMap::new();
+        for pegs in 0..layers.keys.len() {
+            for (i, &k) in layers.keys[pegs].iter().enumerate() {
+                assert_eq!(games[pegs][i], reference::count_games(k, &mut memo), "{:#x}", k);
+            }
+        }
+    }
+
+    #[test]
+    fn games_dominate_solutions_everywhere() {
+        let layers = enumerate(fixture(), &mut noop);
+        let counts = count(&layers, Goal::AnySinglePeg, &mut noop);
+        let games = count_games(&layers, &mut noop);
+        for pegs in 0..layers.keys.len() {
+            for i in 0..layers.keys[pegs].len() {
+                assert!(
+                    games[pegs][i] >= counts[pegs][i] as u128,
+                    "a solution is a game, so games must dominate"
+                );
+                assert!(games[pegs][i] > 0, "every position has at least one playthrough");
+            }
+        }
+    }
+
+    #[test]
+    fn game_counts_are_symmetry_invariant() {
+        let layers = enumerate(fixture(), &mut noop);
+        let mut memo = std::collections::HashMap::new();
+        for pegs in 0..layers.keys.len() {
+            for &k in layers.keys[pegs].iter().take(40) {
+                let base = reference::count_games(k, &mut memo);
+                for t in 0..N_SYM {
+                    assert_eq!(reference::count_games(transform(k, t), &mut memo), base);
+                }
             }
         }
     }

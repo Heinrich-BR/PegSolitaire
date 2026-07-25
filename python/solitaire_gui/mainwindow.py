@@ -109,6 +109,8 @@ class MainWindow(QMainWindow):
         self.sidebar.update_view(
             status=status,
             count=g.count(),
+            games=g.games(),
+            rate=g.solution_rate(),
             pegs=bin(g.position).count("1"),
             plan_names=plan_names,
             options=g.move_options() if status != "unreachable" else [],

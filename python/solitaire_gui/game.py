@@ -35,6 +35,12 @@ class Game:
     def count(self) -> int | None:
         return self.engine.count(self.position)
 
+    def games(self) -> int | None:
+        return self.engine.games(self.position)
+
+    def solution_rate(self) -> float | None:
+        return self.engine.solution_rate(self.position)
+
     def is_reachable(self) -> bool:
         return self.engine.is_reachable(self.position)
 

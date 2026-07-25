@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .engine import format_count
+from .engine import format_count, format_percent
 from .game import Mode
 
 LABEL_CSS = "font-size:10px; letter-spacing:1px; color:#5b6472;"
@@ -41,7 +41,7 @@ class Sidebar(QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setFixedWidth(290)
+        self.setFixedWidth(300)
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(8)
@@ -50,6 +50,10 @@ class Sidebar(QWidget):
         self.count_label = _label("--", "font-size:22px; font-weight:700;")
         self.count_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         root.addWidget(self.count_label)
+
+        self.rate_label = _label("", "font-size:13px;")
+        self.rate_label.setWordWrap(True)
+        root.addWidget(self.rate_label)
 
         self.meta_label = _label("", "color:#5b6472; font-size:12px;")
         root.addWidget(self.meta_label)
@@ -67,9 +71,12 @@ class Sidebar(QWidget):
         self.plan_list.setStyleSheet("font-family:monospace; font-size:12px;")
         root.addWidget(self.plan_list, 3)
 
-        root.addWidget(_label("MOVE BREAKDOWN  (double-click to play)", LABEL_CSS))
+        root.addWidget(_label("MOVE BREAKDOWN", LABEL_CSS))
         self.moves_list = QListWidget()
         self.moves_list.setStyleSheet("font-family:monospace; font-size:12px;")
+        self.moves_list.setToolTip(
+            "Solutions and win rate after each legal move.\nDouble-click a move to play it."
+        )
         self.moves_list.itemDoubleClicked.connect(self._emit_move)
         root.addWidget(self.moves_list, 2)
 
@@ -99,7 +106,9 @@ class Sidebar(QWidget):
         if mi is not None:
             self.moveChosen.emit(int(mi))
 
-    def update_view(self, *, status, count, pegs, plan_names, options, mode) -> None:
+    def update_view(
+        self, *, status, count, games, rate, pegs, plan_names, options, mode
+    ) -> None:
         if status == "unreachable":
             self.count_label.setText("--")
             self.status_label.setText(
@@ -114,6 +123,16 @@ class Sidebar(QWidget):
             self.count_label.setText(format_count(count or 0))
             self.status_label.setText("Reachable from the standard start.")
             self.status_label.setStyleSheet("color:#15803d; font-size:12px;")
+
+        if status == "unreachable" or games is None:
+            self.rate_label.setText("")
+        else:
+            self.rate_label.setText(
+                "<b>{}</b> of {} playthroughs win".format(
+                    format_percent(rate or 0.0), format_count(games)
+                )
+            )
+            self.rate_label.setStyleSheet("font-size:13px; color:#1f2937;")
 
         self.meta_label.setText(
             "{} pegs · {} moves to a win".format(pegs, max(0, pegs - 1))
@@ -131,7 +150,11 @@ class Sidebar(QWidget):
 
         self.moves_list.clear()
         for opt in options:
-            item = QListWidgetItem("{:<9} {}".format(opt.name, format_count(opt.count)))
+            item = QListWidgetItem(
+                "{:<8}{:>14}{:>12}".format(
+                    opt.name, format_count(opt.count), format_percent(opt.rate)
+                )
+            )
             item.setData(Qt.UserRole, opt.index)
             if opt.count == 0:
                 item.setForeground(GREY)
