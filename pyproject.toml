@@ -1,0 +1,22 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "solitaire-gui"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["PySide6"]
+
+[project.scripts]
+solitaire-gui = "solitaire_gui.app:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["python"]
+testpaths = ["python/tests"]
+
+[tool.maturin]
+manifest-path = "rust/pegsolve/Cargo.toml"
+module-name = "pegsolve.pegsolve"
+python-source = "python"
+features = ["pyo3/extension-module"]
