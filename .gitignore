@@ -4,3 +4,5 @@ __pycache__/
 .venv/
 *.so
 .superpowers/
+Cargo.lock
+.pytest_cache/
